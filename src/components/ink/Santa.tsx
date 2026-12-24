@@ -8,7 +8,7 @@ import { isSantaSeason, santaPreview, useSnow } from "@/lib/snow";
 /* ──────────────────────────────────────────────────────────
    Santa and four reindeer cross the sky now and then, behind the widgets
    and windows. The one full-colour thing in InkOS, which is fine because
-   it is rare: first after about 40 seconds, then every few minutes.
+   it is brief: first after about 40 seconds, then once a minute.
    20 December to 1 January, only while it snows, never with Reduce motion.
    ?santa=on previews him within a couple of seconds.
    ────────────────────────────────────────────────────────── */
@@ -66,6 +66,7 @@ const TRAIL = 46, SPACING = 23, HERD = 4;
 const DEER_X = TRAIL + SLEIGH[0].length + 6;
 const COLS = DEER_X + HERD * SPACING + 2, ROWS = 32;
 const SLEIGH_Y = 8;
+const EVERY_MS = 60_000; // from the start of one flight to the start of the next
 
 /* Rows of characters → a bitmap with a dark outline, like the husky's. */
 function bitmap(rows: string[], swap?: Record<string, string>) {
@@ -150,7 +151,7 @@ function Flights({ scale }: { scale: number }) {
         const t = (now - t0) / 1000, d = t * speed;
         if (d > span) {
           cv.style.visibility = "hidden";
-          timer = window.setTimeout(fly, 150_000 + Math.random() * 120_000);
+          timer = window.setTimeout(fly, Math.max(5_000, EVERY_MS - (now - t0)));
           return;
         }
         raf = requestAnimationFrame(step);
