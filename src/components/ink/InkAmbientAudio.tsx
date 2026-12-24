@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { useA11y } from "@/lib/a11y";
 import { setAmbience, setInkWeather, startInk, stopInk, uiTick } from "@/lib/ink-sound";
+import { useSnow } from "@/lib/snow";
+import { useTheme } from "@/lib/theme";
 import { useWeather } from "./useWeather";
 
 /* The site's one ambience, for every theme.
@@ -12,6 +14,8 @@ import { useWeather } from "./useWeather";
 export default function InkAmbientAudio() {
   const { ambience, soundEffects } = useA11y();
   const weather = useWeather();
+  const { theme } = useTheme();
+  const snowing = useSnow() && theme === "ink"; // only InkOS draws snow
 
   useEffect(() => {
     const start = () => {
@@ -35,8 +39,11 @@ export default function InkAmbientAudio() {
   useEffect(() => setAmbience(ambience), [ambience]);
 
   useEffect(() => {
-    if (weather) setInkWeather(weather.kind, weather.isDay);
-  }, [weather]);
+    if (!weather) return;
+    // rain turns to snow, and snow is silent
+    const wet = weather.kind === "rain" || weather.kind === "storm";
+    setInkWeather(snowing && wet ? "cloudy" : weather.kind, weather.isDay);
+  }, [weather, snowing]);
 
   useEffect(() => {
     if (!soundEffects) return;

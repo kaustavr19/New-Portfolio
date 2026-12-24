@@ -4,9 +4,12 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { useA11y } from "@/lib/a11y";
 import { useInkScheme } from "@/lib/theme";
 import { useReaderMode } from "@/lib/reader-mode";
+import { snowDepth, treadSnow, useSnow } from "@/lib/snow";
+import { getPalX, setPetSpot, takeCue } from "@/lib/snow-pals";
 import { petBoop, petHowl } from "@/lib/ink-sound";
 import { HUSKY_FRAMES, PET_H, PET_W, type HuskyFrame } from "./husky-frames";
 import { desiredPerch, getPerch, type Perch } from "./perches";
+import { BALLS, getSnowman, isStanding, patchSnowman, SCARF_Y, setSnowman, setSwapped } from "./snowman-state";
 
 /* ──────────────────────────────────────────────────────────
    Dock pet — a pixel wolf-husky that lives on top of the InkOS dock
@@ -29,6 +32,12 @@ import { desiredPerch, getPerch, type Perch } from "./perches";
                   1–2: happy squint + hearts · 3: play bow → zoomies ·
                   5: howl ("awoo", with sound if Sound effects is on)
      long-press   rolls over for a belly rub (touch)
+
+   In snow (lib/snow) it treads a trail through the drift on the dock,
+   shakes itself off after sitting, and ends a run with a long slide.
+   Once enough has settled it builds a snowman: three snowballs rolled
+   and tossed into place, then a scarf. Knock it over and it builds another.
+   If a visitor makes a snowman of their own (SnowPlay), it plays along.
 
    Purely decorative: aria-hidden, never focusable. Off switch is the
    "Dock pet" pref; Reduce motion keeps it sitting still (blinks only).
@@ -77,12 +86,27 @@ function sprite(frame: HuskyFrame, scheme: "light" | "dark") {
   return c;
 }
 
-type Mode = "walk" | "sit" | "sleep" | "attend" | "act" | "zoom" | "hop";
+type Mode = "walk" | "sit" | "sleep" | "attend" | "act" | "zoom" | "slide" | "build" | "chase" | "hop";
 type Step = [HuskyFrame, number]; // frame, ticks to hold it
 const TROT: HuskyFrame[] = ["trot0", "trot1", "trot2", "trot3", "trot4", "trot5"];
 const SIT_DOWN: Step[] = [["stand", 3], ["sitDown1", 2], ["sitDown2", 2], ["sit", 4]];
 const STAND_UP: Step[] = [["sitDown2", 2], ["sitDown1", 2], ["stand", 2]];
 const rand = (min: number, max: number) => min + Math.floor(Math.random() * (max - min));
+
+/* Building the snowman: fetch each piece, push it there, toss it into place. */
+type Build = { part: number; phase: "fetch" | "push" | "toss"; t: number };
+const PARTS = [
+  { kind: "ball", r: BALLS[0].r, y: BALLS[0].y, roll: 50 }, // roll: how far it is pushed, in sprite px
+  { kind: "ball", r: BALLS[1].r, y: BALLS[1].y, roll: 28 },
+  { kind: "ball", r: BALLS[2].r, y: BALLS[2].y, roll: 24 },
+  { kind: "scarf", r: 2, y: SCARF_Y, roll: 20 },
+] as const;
+const NOSE = 31; // the sprite column of the nose in the push frames
+const PUSH: HuskyFrame[] = ["push0", "push1", "push2", "push3", "push4", "push5"];
+const TOSS_TICKS = 6;
+const BUILD_DEPTH = 0.35; // how settled the snow must be before there is enough to roll
+const REBUILD_MS = 25_000;
+const HOVER_IDLE_MS = 6_000; // a pointer left resting on it stops counting as attention
 
 type Brain = {
   mode: Mode;
@@ -99,6 +123,8 @@ type Brain = {
   perch: string;
   want?: { id: string; since: number };
   hop?: { phase: "crouch" | "fly" | "land"; target: string; from: [number, number]; to: [number, number]; t0: number; dur: number };
+  build?: Build;
+  sawFall?: number; // the last topple it reacted to
   ride: { riding: boolean; movedAt: number; last?: [number, number] };
 };
 
@@ -129,10 +155,17 @@ const ROLL: Step[] = [
   ["sitDown1", 2], ["sitDown2", 2], ["sit", 2],
 ];
 const ZOOM_TICKS = 34;
+const RUN_UP_TICKS = 9; // a short dash before an unprompted slide
+const SLIDE_TICKS = 16;
+const CHASE_TICKS = 46;
 
 /* Back to idling once a scripted interaction has played out. */
 function settle(b: Brain) {
   b.hop = undefined;
+  if (b.build && !b.then && b.perch === "dock") {
+    b.mode = "build"; // petted halfway through: back to work
+    return;
+  }
   if (b.then === "zoom") {
     b.then = undefined;
     b.mode = "zoom";
@@ -144,7 +177,7 @@ function settle(b: Brain) {
 }
 
 /* Pick the next few frames. Mirrors the behaviour signed off in the preview. */
-function plan(b: Brain, reduced: boolean) {
+function plan(b: Brain, reduced: boolean, snowing: boolean) {
   if (b.mode === "act") settle(b);
   if (reduced) {
     if (b.mode !== "attend") b.mode = "sit";
@@ -155,8 +188,24 @@ function plan(b: Brain, reduced: boolean) {
     b.queue = Math.random() < 0.08 ? [["sitBlink", 1], ...WAG] : [...WAG];
     return;
   }
+  if (b.mode === "slide") {
+    if (--b.timer > 0) {
+      b.queue = [["hold", 1]]; // braced; step() moves it
+      return;
+    }
+    b.mode = b.hovered ? "attend" : "sit";
+    b.timer = rand(55, 95);
+    b.queue = [...SHAKE, ...SIT_DOWN];
+    return;
+  }
   if (b.mode === "zoom") {
     if (--b.timer <= 0) {
+      if (snowing) {
+        b.mode = "slide";
+        b.timer = SLIDE_TICKS;
+        b.queue = [["hold", 1]];
+        return;
+      }
       b.mode = "sit";
       b.timer = rand(55, 95);
       b.queue = [...SIT_DOWN];
@@ -177,7 +226,8 @@ function plan(b: Brain, reduced: boolean) {
   }
   if (b.mode === "sit") {
     if (--b.timer <= 0) {
-      if (Math.random() < 0.4) {
+      const busy = snowing && !isStanding(getSnowman()); // no naps with a snowman to build
+      if (!busy && Math.random() < 0.4) {
         b.mode = "sleep";
         b.timer = rand(90, 160);
         b.queue = [["sitDown2", 3], ["sitDown1", 3], ["sleep0", 6]];
@@ -186,6 +236,13 @@ function plan(b: Brain, reduced: boolean) {
         b.timer = rand(50, 110);
         if (Math.random() < 0.5) b.dir = b.dir === 1 ? -1 : 1;
         b.queue = [...STAND_UP];
+        if (snowing) {
+          if (Math.random() < 0.5) b.queue.push(...SHAKE);
+          if (Math.random() < 0.35) {
+            b.mode = "zoom";
+            b.timer = RUN_UP_TICKS;
+          }
+        }
       }
       return;
     }
@@ -220,6 +277,7 @@ export default function InkPet({ scale = 2, roam = false }: { scale?: number; ro
 
 function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boolean; scale: number; roam: boolean }) {
   const scheme = useInkScheme();
+  const snowing = useSnow();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const zRef = useRef<HTMLSpanElement>(null);
@@ -228,7 +286,8 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
   const clicks = useRef({ n: 0, last: 0 });
   const press = useRef<{ timer?: number; fired: boolean }>({ fired: false });
   const mouseX = useRef<number | null>(null);
-  const live = useRef({ reduced, scheme, sound });
+  const mouseAt = useRef(0); // when the pointer last moved
+  const live = useRef({ reduced, scheme, sound, snowing });
   // Client-only component (the Ink shell never server-renders), so window is safe here
   const [dpr] = useState(() => window.devicePixelRatio || 1);
   const px = Math.max(1, Math.round(scale * dpr)); // device px per sprite pixel — always whole
@@ -236,11 +295,14 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
   const [w, h] = [PET_W * css, PET_H * css];
 
   useEffect(() => {
-    live.current = { reduced, scheme, sound };
-  }, [reduced, scheme, sound]);
+    live.current = { reduced, scheme, sound, snowing };
+  }, [reduced, scheme, sound, snowing]);
 
   useEffect(() => {
-    const onMove = (e: MouseEvent) => (mouseX.current = e.clientX);
+    const onMove = (e: MouseEvent) => {
+      mouseX.current = e.clientX;
+      mouseAt.current = performance.now();
+    };
     window.addEventListener("mousemove", onMove, { passive: true });
     return () => window.removeEventListener("mousemove", onMove);
   }, []);
@@ -340,6 +402,164 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
       } else b.ride.last = undefined;
     };
 
+    /* The husky's left edge when its nose touches a piece centred at c. */
+    const petX = (c: number, r: number, dir: 1 | -1) => (dir === 1 ? c - (r + NOSE) * css : c + (r + NOSE) * css - w);
+
+    /* Time to start (or go back to) the snowman? Sets the brain up if so. */
+    const wantsToBuild = () => {
+      const b = brain.current;
+      if (!live.current.snowing || b.perch !== "dock" || b.hovered || b.hop) return false;
+      if (roam && desiredPerch()?.kind !== "dock") return false;
+      const s = getSnowman();
+      if (isStanding(s)) return false;
+      if (s && !s.fallen) {
+        b.build = { part: s.balls, phase: "fetch", t: 0 };
+        return true;
+      }
+      if (snowDepth() < BUILD_DEPTH || (s?.fallen && performance.now() - s.fallen.at < REBUILD_MS)) return false;
+      // build towards the roomier side, close enough not to trek across the whole dock
+      const mid = area.width / 2, dir = b.x + w / 2 < mid ? 1 : -1;
+      const reach = (PARTS[0].roll + PARTS[0].r + NOSE) * css + EDGE, margin = 44;
+      if (area.width < reach + margin) return false;
+      const x = dir === 1
+        ? Math.min(area.width - margin, Math.max(reach, b.x + reach))
+        : Math.max(margin, Math.min(area.width - reach, b.x + w - reach));
+      if (getPalX() === null) setSwapped(false);
+      setSnowman({ x, dir, balls: 0, scarf: false });
+      b.build = { part: 0, phase: "fetch", t: 0 };
+      return true;
+    };
+
+    /* One tick of building. */
+    const buildTick = () => {
+      const b = brain.current, s = getSnowman(), job = b.build;
+      if (!s || !job) {
+        b.build = undefined;
+        return settle(b);
+      }
+      const part = PARTS[job.part], { dir } = s;
+      const startR = part.kind === "ball" ? 1.5 : part.r;
+      // the base is rolled to the spot itself; the rest stop against it
+      const end = job.part === 0 ? s.x : s.x - dir * (PARTS[0].r + part.r) * css;
+      const start = end - dir * part.roll * css;
+
+      if (job.phase === "fetch") {
+        const goal = Math.min(area.max, Math.max(area.min, petX(start, startR, dir)));
+        const gap = goal - b.x, stride = 3 * css;
+        b.dir = gap >= 0 ? 1 : -1;
+        b.queue = [[TROT[b.tick % TROT.length], 1]];
+        if (Math.abs(gap) > stride) {
+          b.x += Math.sign(gap) * stride;
+          return;
+        }
+        b.x = goal;
+        b.dir = dir;
+        b.queue = [["crouch", 3]]; // nose down, gather some snow
+        job.phase = "push";
+        patchSnowman({ item: { kind: part.kind, x: start, y: part.kind === "ball" ? startR : 7, r: startR, turn: 0 } });
+        return;
+      }
+
+      const item = s.item;
+      if (!item) {
+        job.phase = "fetch";
+        return;
+      }
+      if (job.phase === "push") {
+        const x = item.x + dir * 2 * css, done = (end - x) * dir <= 0;
+        const at = done ? end : x;
+        const r = startR + (part.r - startR) * (1 - Math.abs(end - at) / (part.roll * css));
+        b.x = petX(at, r, dir);
+        b.dir = dir;
+        b.queue = [[part.kind === "ball" ? PUSH[b.tick % PUSH.length] : TROT[b.tick % TROT.length], 1]];
+        if (done && job.part === 0) {
+          patchSnowman({ balls: 1, item: undefined });
+          b.build = { part: 1, phase: "fetch", t: 0 };
+          return;
+        }
+        patchSnowman({ item: { ...item, x: at, r, y: part.kind === "ball" ? r : 7, turn: item.turn + (dir * 2) / r } });
+        if (done) {
+          b.build = { ...job, phase: "toss", t: 0 };
+          b.queue = [["crouch", 2]];
+        }
+        return;
+      }
+      // toss: up and over onto the snowman
+      const t = ++job.t / TOSS_TICKS, y0 = part.kind === "ball" ? part.r : 7;
+      b.queue = [[job.t < 4 ? "bow1" : "stand", 1]];
+      if (t < 1) {
+        patchSnowman({ item: { ...item, x: end + (s.x - end) * t, y: y0 + (part.y - y0) * t + Math.sin(Math.PI * t) * 9 } });
+        return;
+      }
+      if (part.kind === "ball") {
+        patchSnowman({ balls: job.part + 1, item: undefined });
+        b.build = { part: job.part + 1, phase: "fetch", t: 0 };
+        return;
+      }
+      // finished: sit back and admire it
+      patchSnowman({ scarf: true, item: undefined });
+      b.build = undefined;
+      b.mode = "act";
+      b.queue = [...SIT_DOWN, ...PET, ...PET, ["sit", 20]];
+    };
+
+    /* It topples: ears up, a look, a shake. (Reduce motion: nothing to see.) */
+    const noticeFall = () => {
+      const b = brain.current, at = getSnowman()?.fallen?.at;
+      if (at === undefined || at === b.sawFall) return;
+      b.sawFall = at;
+      if (live.current.reduced || b.perch !== "dock" || b.hop || b.mode === "act") return;
+      const s = getSnowman()!;
+      if (b.mode === "sleep") wake(b);
+      else {
+        b.mode = "act";
+        b.queue = [["sitEar", 3], ["sit", 5], ["sitEar", 2], ["sitBlink", 2], ["sit", 8]];
+      }
+      b.dir = s.x > b.x + w / 2 ? 1 : -1;
+      b.hold = 0;
+    };
+
+    /* The visitor's snowman wants to play. */
+    const answerCue = () => {
+      const b = brain.current, x = getPalX();
+      const free = b.perch === "dock" && !b.hop && !live.current.reduced && (b.mode === "sit" || b.mode === "walk" || b.mode === "sleep" || b.mode === "attend");
+      setPetSpot({ x: b.x + w / 2, ready: free });
+      if (x === null) return;
+      const cue = takeCue();
+      if (!cue || !free) return;
+      b.dir = x > b.x + w / 2 ? 1 : -1;
+      b.hold = 0;
+      const up = b.mode === "walk" ? [] : STAND_UP;
+      if (cue === "chase") {
+        b.mode = "chase";
+        b.timer = CHASE_TICKS;
+        b.queue = [...up];
+      } else if (cue === "catch") {
+        // the snowmen are throwing: up it goes to grab one
+        b.mode = "act";
+        b.then = undefined;
+        b.queue = [["crouch", 2], ["stand", 5], ...SIT_DOWN];
+        canvasRef.current?.animate([{ translate: "0 0" }, { translate: `0 ${-13 * css}px` }, { translate: "0 0" }], { delay: 2 * TICK_MS, duration: 480, easing: "ease-in-out" });
+      } else {
+        b.mode = "act";
+        b.then = undefined;
+        b.queue = cue === "bow" ? [...up, ...BOW, ...SIT_DOWN] : [["sitBlink", 2], ...STAND_UP, ...SHAKE, ...SIT_DOWN]; // hit by a snowball
+      }
+    };
+    const chaseTick = () => {
+      const b = brain.current, x = getPalX();
+      const gap = x === null ? 0 : x - (b.x + w / 2);
+      if (x === null || --b.timer <= 0) {
+        b.mode = "act";
+        b.queue = [...BOW, ...SIT_DOWN];
+      } else if (Math.abs(gap) < w * 0.8) {
+        b.queue = [["stand", 1]]; // caught up: wait for it to hop off again
+      } else {
+        b.dir = gap > 0 ? 1 : -1;
+        b.queue = [[TROT[b.tick % TROT.length], 1]];
+      }
+    };
+
     const land = (target: Perch | undefined) => {
       const b = brain.current;
       if (!b.hop) return;
@@ -414,12 +634,33 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
         paint();
         return;
       }
+      noticeFall();
+      if (b.hovered && performance.now() - mouseAt.current > HOVER_IDLE_MS) {
+        b.hovered = false;
+        if (b.mode === "attend") {
+          b.mode = "sit";
+          b.timer = rand(40, 80);
+        }
+      }
+      answerCue();
       if (b.hold > 0) b.hold--;
       else {
         if (!b.queue.length) {
           if (b.mode === "hop" && b.hop?.phase === "crouch") launch();
           else if (b.mode === "hop") settle(b);
-          if (!b.queue.length) plan(b, live.current.reduced);
+          if (!live.current.reduced) {
+            // about to get up from a sit, or end a walk: a good moment to build
+            if (b.mode === "sit" && b.timer <= 1 && wantsToBuild()) {
+              b.mode = "build";
+              b.queue = [...STAND_UP];
+            } else if (b.mode === "build") buildTick();
+            else if (b.mode === "chase") chaseTick();
+          } else if (live.current.snowing && area.width > 200) {
+            // Reduce motion: it is simply there, finished (and back again some time after a topple)
+            const s = getSnowman();
+            if (!s || (s.fallen ? performance.now() - s.fallen.at > REBUILD_MS : !s.scarf)) setSnowman({ x: area.width * 0.3, dir: -1, balls: 3, scarf: true });
+          }
+          if (!b.queue.length) plan(b, live.current.reduced, live.current.snowing);
         }
         const [frame, ticks] = b.queue.shift()!;
         b.frame = frame;
@@ -431,11 +672,22 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
       if (!roam && wrap) area = { left: 0, bottom: 0, width: wrap.clientWidth, min: EDGE, max: Math.max(EDGE, wrap.clientWidth - EDGE - w) };
       if (b.hop?.phase !== "fly") {
         if (b.x < 0) b.x = Math.round(area.min + (area.max - area.min) * 0.7);
-        if (b.frame.startsWith("trot")) {
-          b.x += b.dir * (b.mode === "zoom" ? 4.4 : 1.6) * css;
+        if (b.mode === "build") {
+          // buildTick has already moved it
+        } else if (b.frame.startsWith("trot")) {
+          b.x += b.dir * (b.mode === "zoom" ? 4.4 : b.mode === "chase" ? 3 : 1.6) * css;
           if (b.x >= area.max || b.x <= area.min) b.dir = b.dir === 1 ? -1 : 1;
+        } else if (b.mode === "slide") {
+          b.x += b.dir * 5 * (b.timer / SLIDE_TICKS) * css; // coasts to a stop; the ends of the perch stop it dead
         }
         b.x = Math.min(area.max, Math.max(area.min, b.x)); // the perch may have shrunk
+      }
+
+      // Snow gives way under its paws
+      if (live.current.snowing && b.hop?.phase !== "fly" && wrap) {
+        const sliding = b.mode === "slide", shaking = b.frame.startsWith("shake");
+        if (sliding || shaking || b.frame.startsWith("trot") || b.frame.startsWith("push"))
+          treadSnow({ x: wrap.getBoundingClientRect().left + b.x + w * 0.2, y: wrap.getBoundingClientRect().bottom - 3, width: w * 0.55, dir: b.dir, spray: sliding ? 0.3 : shaking ? 0.12 : b.mode === "zoom" ? 0.1 : 0.02 });
       }
 
       // While sitting (or being hovered), turn to face the cursor
@@ -466,6 +718,7 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
     document.addEventListener("visibilitychange", onVis);
     return () => {
       stop();
+      setPetSpot(null);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [w, h, css, roam]);
@@ -541,7 +794,7 @@ function Husky({ reduced, sound, scale, roam }: { reduced: boolean; sound: boole
     b.hovered = true;
     if (b.mode === "hop" || b.ride.riding) return;
     if (b.mode === "sleep") wake(b);
-    else if (b.mode === "walk" || b.mode === "zoom") {
+    else if (b.mode === "walk" || b.mode === "zoom" || b.mode === "slide" || b.mode === "chase") {
       b.mode = "attend";
       b.queue = [...SIT_DOWN];
     } else if (b.mode === "sit") {

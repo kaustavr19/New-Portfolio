@@ -2,6 +2,8 @@
 
 import { useCallback } from "react";
 import { setHash } from "@/lib/deep-link";
+import { setSnowing } from "@/lib/snow";
+import { askForPal } from "@/lib/snow-pals";
 import { useDeviant } from "@/lib/deviant";
 import { useTheme } from "@/lib/theme";
 import type { ChipAct, TermAction } from "./engine";
@@ -31,6 +33,12 @@ export function useRunAction() {
           break;
         case "setTheme":
           setTheme(a.theme);
+          break;
+        case "snow":
+          setSnowing(a.on);
+          break;
+        case "snowman":
+          askForPal();
           break;
       }
     },

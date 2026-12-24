@@ -407,6 +407,12 @@ export function starTwinkle(force = false) {
   blip(f * 2, { dur: 0.6, peak: 0.06, bus: "amb" });
 }
 
+/* One jingle of a sleigh passing: a few tiny bells, not quite together. */
+export function sleighBells(at = 0.5) {
+  if (!g || !ambienceOn) return;
+  for (let i = 0; i < 3; i++) blip(2100 + i * 560 + Math.random() * 120, { at: i * 0.022, dur: 0.16, peak: 0.05, bus: "amb", space: 0.5, pan: at * 1.6 - 0.8 });
+}
+
 export function birdChirp(force = false) {
   if (!g || (!force && (!ambienceOn || !layerOn.birds))) return;
   const base = 2500 + Math.random() * 600;

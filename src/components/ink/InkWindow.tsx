@@ -6,6 +6,7 @@ import { useA11y } from "@/lib/a11y";
 import { uiClose, uiTick } from "@/lib/ink-sound";
 import { WindowFocusContext } from "@/components/os/Window";
 import { usePerch } from "./pet/perches";
+import SnowDrift from "./SnowDrift";
 
 /* InkOS window — rounded black panel, hairline border, three outline
    controls (close is the red one), and a light bar on the top edge
@@ -99,7 +100,12 @@ export default function InkWindow({
 
   const r = maximized ? bounds : rect;
 
+  const glide = dragging
+    ? "none"
+    : "left .22s cubic-bezier(.25,0,.25,1), top .22s cubic-bezier(.25,0,.25,1), width .22s cubic-bezier(.25,0,.25,1), height .22s cubic-bezier(.25,0,.25,1)";
+
   return (
+    <>
     <AnimatePresence>
       {isOpen && !isMinimized && (
         <motion.section
@@ -119,9 +125,7 @@ export default function InkWindow({
             borderRadius: "var(--r-window)",
             overflow: "hidden",
             boxShadow: "var(--ink-shadow)",
-            transition: dragging
-              ? "none"
-              : "left .22s cubic-bezier(.25,0,.25,1), top .22s cubic-bezier(.25,0,.25,1), width .22s cubic-bezier(.25,0,.25,1), height .22s cubic-bezier(.25,0,.25,1)",
+            transition: glide,
           }}
           initial={motionReduced ? false : { opacity: 0, scale: 0.98, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -175,5 +179,12 @@ export default function InkWindow({
         </motion.section>
       )}
     </AnimatePresence>
+    {/* The window clips its own contents, so its snow sits on a stand-in along the top edge. */}
+    {isOpen && !isMinimized && !maximized && (
+      <div aria-hidden className="ink fixed pointer-events-none" style={{ left: r.x, top: r.y, width: r.w, height: "calc(var(--r-window) * 2)", zIndex, transition: glide, background: "none" }}>
+        <SnowDrift variant="window" />
+      </div>
+    )}
+    </>
   );
 }

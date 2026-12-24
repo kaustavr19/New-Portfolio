@@ -4,6 +4,7 @@ import { chapters, CAREER_START, profile, projects, yearsSince, type Project } f
 import { useA11y } from "@/lib/a11y";
 import { CITY, CURRENT, cityDate, cityTime } from "./data";
 import { useClock } from "./useClock";
+import { useSnow } from "@/lib/snow";
 import { useWeather } from "./useWeather";
 import { SegBar } from "./ui";
 import WeatherGlyph from "./WeatherGlyph";
@@ -17,6 +18,7 @@ export function ClockCard() {
   const now = useClock();
   const t = now ? cityTime(now) : null;
   const w = useWeather();
+  const snowing = useSnow();
   const { motionReduced } = useA11y();
   return (
     <div className="ink-card" style={{ padding: "18px 20px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -43,6 +45,7 @@ export function ClockCard() {
           <span className="ink-meta">Weather unavailable</span>
         )}
       </div>
+      {snowing && w && <div className="ink-meta" style={{ marginTop: -8 }}>Snowing here anyway</div>}
     </div>
   );
 }

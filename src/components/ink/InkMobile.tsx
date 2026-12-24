@@ -15,6 +15,11 @@ import { useWeather } from "./useWeather";
 import WeatherGlyph from "./WeatherGlyph";
 import { INK_APP_COMPONENTS } from "./apps";
 import AskBar from "./AskBar";
+import Santa from "./Santa";
+import SnowDrift from "./SnowDrift";
+import SnowTrees from "./pet/SnowTrees";
+import SnowPlay from "./SnowPlay";
+import Snowman from "./pet/Snowman";
 import InkPet from "./pet/InkPet";
 
 /* InkOS phone shell: lock → home → app. Shares the kros_booted session
@@ -193,8 +198,12 @@ function HomeScreen({ onOpen, onLogoArea }: { onOpen: (id: string) => void; onLo
       {/* Extra air between the app grid and the Ask bar, so it reads as its own control. */}
       {/* position: relative so the dock pet can sit on top of the Ask bar */}
       <div className="ink-home-ask" style={{ position: "relative" }}>
+        <SnowTrees scale={1.5} />
         <InkPet scale={1.5} />
         <AskBar variant="mobile" />
+        <Snowman scale={1.5} />
+        <SnowDrift />
+        <SnowPlay scale={1.5} />
       </div>
     </div>
   );
@@ -250,6 +259,8 @@ export default function InkMobile() {
   return (
     <div className={`ink fixed inset-0 flex flex-col ${motionReduced ? "ink-motion-off" : ""}`} style={{ background: "var(--ink-bg)" }}>
       {view !== "app" && <InkWallpaper logo={view === "home" ? logo : null} dim={view === "home" ? 0.5 : 0} />}
+      {view !== "app" && <Santa scale={1.5} />}
+      {view !== "app" && <SnowDrift variant="ground" />}
       <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <StatusBar />
         {view === "lock" && <LockScreen onUnlock={unlock} />}

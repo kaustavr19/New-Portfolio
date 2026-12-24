@@ -12,6 +12,9 @@ import InkBrief from "./InkBrief";
 import { INK_APPS } from "./data";
 import { Icon } from "./ui";
 import InkWallpaper from "./InkWallpaper";
+import Santa from "./Santa";
+import SnowDrift from "./SnowDrift";
+import SnowTrees from "./pet/SnowTrees";
 import { ClockCard, CurrentlyCard, ExperienceTile, StatusTile, WorkMap, type OpenApp } from "./widgets";
 import { INK_APP_COMPONENTS } from "./apps";
 
@@ -211,6 +214,9 @@ export default function InkDesktop() {
     <div className={`ink fixed inset-0 select-none ${motionReduced ? "ink-motion-off" : ""}`} style={{ background: "var(--ink-bg)" }}>
       <InkWallpaper logo={logoBox} dim={visible.length ? 0.6 : 0} />
       <div aria-hidden className="absolute inset-0 pointer-events-none" style={{ background: "radial-gradient(ellipse at 45% 40%, transparent 55%, var(--ink-veil) 100%)" }} />
+      <Santa />
+      <SnowDrift variant="ground" />
+      <SnowTrees roam />
       <h1 className="sr-only">KR//OS — {profile.name}, {profile.designation}</h1>
 
       {showWidgets && (

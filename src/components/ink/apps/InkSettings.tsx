@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useA11y } from "@/lib/a11y";
 import { requestPersonnelBrief } from "@/lib/personnel-brief";
+import { setSnowing, useSnow } from "@/lib/snow";
 import { useReaderMode } from "@/lib/reader-mode";
 import { THEMES, useTheme, type ThemeId } from "@/lib/theme";
 import { SectionHead, SwitchRow } from "../ui";
@@ -12,6 +13,7 @@ import InkModePicker from "../InkModePicker";
 /* The colophon — how the OS is made. Facts only; keep in step with the code. */
 const COLOPHON: { term: string; detail: string }[] = [
   { term: "Wallpaper", detail: "One canvas of fixed dots. The logo, clouds, rain, birds and stars are drawn by brightening dots that never move — and the sky follows the real Kolkata weather (Open-Meteo, refreshed every 30 min)." },
+  { term: "Snow", detail: "The one made-up thing in the sky. It never snows in Kolkata, so from 20 December to 5 January it snows here instead. Roll two snowballs on the dock and stack them to make the husky a friend, and brush the snow off the bottom of the screen." },
   { term: "Sound", detail: "Synthesised live with the Web Audio API — no audio files. The rain you hear is drops landing on the wallpaper, panned to where they fall." },
   { term: "Ask KR-19", detail: "The terminal answers questions with no AI: it parses the question, computes the answer from this site's own content, and falls back to a BM25 search." },
   { term: "Type", detail: "Doto for the dot-matrix display, Space Mono for data, Inter for reading. Monochrome, with red for state and blue for actions." },
@@ -27,6 +29,7 @@ const SWATCH: Record<ThemeId, string[]> = {
 
 export default function InkSettings() {
   const a11y = useA11y();
+  const snowing = useSnow();
   const { theme, setTheme } = useTheme();
   const { setOpen: openReader } = useReaderMode();
 
@@ -101,6 +104,7 @@ export default function InkSettings() {
             <SwitchRow label="Ambience" hint="Calm room tone and pad, plus stars, birds and rain from the wallpaper" checked={a11y.ambience} onChange={() => a11y.toggle("ambience")} />
             <SwitchRow label="High contrast" hint="Brighter secondary text in the classic theme" checked={a11y.highContrast} onChange={() => a11y.toggle("highContrast")} />
             <SwitchRow label="Dock pet" hint="A pixel wolf-husky that trots, naps and watches your cursor on the dock" checked={a11y.dockPet} onChange={() => a11y.toggle("dockPet")} />
+            <SwitchRow label="Snow" hint="Falls on its own from 20 December to 5 January. Turn it on any time, or off for good" checked={snowing} onChange={() => setSnowing(!snowing)} />
           </div>
         </section>
 

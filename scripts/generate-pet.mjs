@@ -382,6 +382,18 @@ function shakePose(side) {
   return p;
 }
 
+/* Rolling a snowball: trotting with the shoulders dropped and the nose down against it. */
+function pushPose(p) {
+  const s = standPose(p, { walk: true });
+  const cy = s.body.cy + 0.6;
+  s.body = { ...s.body, cy, rot: 0.14 };
+  s.chest = { ...s.chest, cy: s.chest.cy + 1.4 };
+  s.belly = (x) => cy + 1.6 + (x - 15) * 0.12;
+  s.neck = [20.4, 14.2, 22.8, 14.0, 3.1];
+  s.head = { ...s.head, y: 14.2, tilt: 0.12, flipEar: -0.5 };
+  return s;
+}
+
 /* Sit-down frames tween the stand and sit poses. The stand pose has a
    belly function and the sit pose doesn't, so tweens use the stand's. */
 const tween = (t) => ({ ...lerpObj(standPose(0), { ...sitPose(), belly: null }, t), belly: null });
@@ -389,6 +401,7 @@ const tween = (t) => ({ ...lerpObj(standPose(0), { ...sitPose(), belly: null }, 
 function buildFrames() {
   const f = {};
   for (let i = 0; i < 6; i++) f["trot" + i] = render(standPose((i / 6) * Math.PI * 2, { walk: true }));
+  for (let i = 0; i < 6; i++) f["push" + i] = render(pushPose((i / 6) * Math.PI * 2));
   f.stand = render(standPose(0));
   f.sitDown1 = render(tween(0.4));
   f.sitDown2 = render(tween(0.75));

@@ -20,6 +20,8 @@ import {
   profile, experience, projects, skills,
   education, certifications, awardsFractal, awardsExternal, publications,
 } from "@/data/content";
+import { isSnowing } from "@/lib/snow";
+import { getPalX } from "@/lib/snow-pals";
 import { askKR, resetAsk, type Chip } from "./ask/ask";
 
 export type { Chip, ChipAct } from "./ask/ask";
@@ -40,6 +42,8 @@ export type TermAction =
   | { kind: "toggleDeviant" }
   | { kind: "setTheme"; theme: "ink" | "classic" }
   | { kind: "toggleWallpaper" }
+  | { kind: "snow"; on: boolean }
+  | { kind: "snowman" }
   | { kind: "advancement"; title: string; desc: string };
 
 /* `chips` are follow-up buttons from the answer engine (Ask KR-19); shells that
@@ -264,6 +268,27 @@ export function runTerminal(raw: string): TermResult {
       return { lines: ["§fSwitching to InkOS…"].map(out), action: { kind: "setTheme", theme: "ink" } };
     case "classic":
       return { lines: ["§fSwitching to the classic theme…"].map(out), action: { kind: "setTheme", theme: "classic" } };
+    case "snow": {
+      const want = arg.trim().toLowerCase();
+      if (want && want !== "on" && want !== "off") return ask(input); // "snow leopard" is a question
+      const on = want ? want === "on" : !isSnowing();
+      return {
+        lines: (on
+          ? ["§fLetting it snow… §7(InkOS only)", "§8It doesn't snow in Kolkata. It does here. §esnow off§8 clears it."]
+          : ["§7Clearing the snow. §esnow on§7 brings it back."]
+        ).map(out),
+        action: { kind: "snow", on },
+      };
+    }
+    case "snowman": {
+      if (arg.trim()) return ask(input);
+      if (!isSnowing()) return { lines: ["§7No snow to build with. Try §esnow on§7 first."].map(out) };
+      if (getPalX() !== null) return { lines: ["§7There's already one out there. Knock it over first."].map(out) };
+      return {
+        lines: ["§fOne snowman, coming to life. §7(InkOS only)", "§8Or make your own: drag along the snow to roll two balls, then stack them."].map(out),
+        action: { kind: "snowman" },
+      };
+    }
     case "wallpaper": case "cosmic":
       return { lines: ["§bSwapping wallpaper…"].map(out), action: { kind: "toggleWallpaper" } };
     case "sudo": {
@@ -350,6 +375,6 @@ export function runTerminal(raw: string): TermResult {
 export const TERM_VERBS = [
   "help", "about", "skills", "projects", "experience", "education",
   "awards", "writing", "contact", "resume", "email", "linkedin", "medium",
-  "open", "clear", "ink", "classic", "deviant", "wallpaper", "sudo hire", "craft",
+  "open", "clear", "ink", "classic", "deviant", "wallpaper", "snow", "snowman", "sudo hire", "craft",
   "cat", "sl", "vim", "rm",
 ];

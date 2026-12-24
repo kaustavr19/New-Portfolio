@@ -6,6 +6,8 @@ This file records meaningful visitor-facing and platform changes to KR//OS. The 
 
 ### Added
 
+- Winter snow in InkOS, from 20 December to 5 January (Kolkata time): dot-matrix snowfall, drifts on the dock, phone Ask bar and bottom of the screen, and a husky that treads through them, slides, and builds a snowman you can knock over. Snow also settles on window tops and shakes off when you drag them; Santa and four reindeer fly over until 1 January (`?santa=on` to preview); and dragging along the dock snow rolls snowballs that stack into a snowman who plays with the husky (or type `snowman`). When both snowmen are up they hop, throw snowballs and swap scarves. Christmas trees stand on the dock and shed their snow when clicked, and the pointer brushes away the snow along the bottom of the screen. Switch in Settings, `snow` in the terminal, `?snow=on` to preview.
+- The InkOS sky follows Kolkata's real sunrise and sunset, and the weather refreshes in tabs left open, so the sun and birds no longer linger after dark.
 - Three remembered visitor routes:
   - recruiter / hiring team
   - founder / collaborator

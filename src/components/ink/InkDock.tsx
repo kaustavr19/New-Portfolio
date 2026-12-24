@@ -11,6 +11,9 @@ import { SwitchRow } from "./ui";
 import KrosMark from "./KrosMark";
 import InkModePicker from "./InkModePicker";
 import AskBar from "./AskBar";
+import SnowDrift from "./SnowDrift";
+import SnowPlay from "./SnowPlay";
+import Snowman from "./pet/Snowman";
 import { usePerch } from "./pet/perches";
 
 /* Theme switch — a segmented control; used in the dock menu and Settings. */
@@ -122,6 +125,9 @@ export default function InkDock({
         maxWidth: "calc(100vw - 24px)",
       }}
     >
+      <Snowman />
+      <SnowDrift />
+      <SnowPlay />
       <div style={{ position: "relative" }}>
         <button
           type="button"

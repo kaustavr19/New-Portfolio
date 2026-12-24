@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { useA11y } from "@/lib/a11y";
 import { useInkScheme } from "@/lib/theme";
 import { KROS_MARK_BOX, KROS_MARK_PATH } from "./KrosMark";
+import { isSnowing, useSnow } from "@/lib/snow";
+import { kolkataIsDay } from "@/lib/kolkata-sun";
 import { useWeather, type Weather } from "./useWeather";
 import { birdChirp, rainDrop, starTwinkle, thunder, uiThock } from "@/lib/ink-sound";
 
@@ -18,6 +20,10 @@ import { birdChirp, rainDrop, starTwinkle, thunder, uiThock } from "@/lib/ink-so
    falls in streaks that splash on the glass (each one a drop you
    hear, panned to where it lands), nights bring a moon, stars and the
    odd shooting star. Birds cross on dry days.
+
+   In late December it snows (lib/snow): the one made-up bit of
+   weather. Flakes swerve around the cursor; rain, if there is any, turns to
+   snow. Where it settles is SnowDrift's job.
 
    Budget: ~30fps, paused while the tab is hidden, slowed when
    windows cover the desktop (`dim`), and a single static frame
@@ -39,6 +45,7 @@ type Ripple = { x: number; y: number; t0: number };
 type Bird = { x: number; y: number; vx: number; phase: number; scale: number };
 /* Rain streaks carry `end`: the height where the drop meets the glass. */
 type Streak = { x: number; y: number; vx: number; vy: number; len: number; end?: number; landed?: boolean };
+type SnowFlake = { x: number; y: number; vy: number; phase: number; v: number };
 type Splash = { x: number; y: number; t0: number };
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -53,17 +60,12 @@ function makeCloud(w: number, h: number, x?: number, dense = false): Cloud {
   return { x: x ?? -220, y: rand(70, h * 0.58), vx: rand(9, 18), blobs, a: rand(0.28, dense ? 0.5 : 0.4) };
 }
 
-/* Kolkata-local daylight fallback when the weather call hasn't answered. */
-function kolkataIsDay(d = new Date()) {
-  const h = (d.getUTCHours() + 5.5) % 24;
-  return h >= 6 && h < 18;
-}
-
 export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox; dim?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scheme = useInkScheme();
   const { motionReduced } = useA11y();
   const weather = useWeather();
+  const snowing = useSnow();
   const dimRef = useRef(dim);
   const { soundEffects } = useA11y();
   const soundRef = useRef(soundEffects);
@@ -89,6 +91,8 @@ export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox;
     let birds: Bird[] = [];
     let rain: Streak[] = [];
     let splashes: Splash[] = [];
+    let snow: SnowFlake[] = [];
+    let S = new Float32Array(0); // snow on each dot, painted white in both schemes
     let lastDropSound = 0;
     let shooting: Streak | null = null;
     let nextBird = performance.now() + rand(8_000, 20_000);
@@ -191,7 +195,8 @@ export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox;
       const wx = weatherRef.current;
       const day = wx ? wx.isDay : kolkataIsDay();
       const kind = wx?.kind ?? "partly";
-      const wet = kind === "rain" || kind === "storm";
+      const snowy = isSnowing();
+      const wet = !snowy && (kind === "rain" || kind === "storm");
 
       if (I.length !== cols * rows) I = new Float32Array(cols * rows);
       else I.fill(0);
@@ -411,6 +416,39 @@ export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox;
         }
       }
 
+      // Snow: slow flakes with a sway.
+      if (S.length !== cols * rows) S = new Float32Array(cols * rows);
+      else S.fill(0);
+      if (snowy) {
+        const addSnow = (c: number, r: number, v: number) => {
+          if (c >= 0 && r >= 0 && c < cols && r < rows) S[r * cols + c] = Math.min(1, S[r * cols + c] + v);
+        };
+        if (!still) {
+          const want = Math.round(Math.min(90, (W * H) / 15_000) * quiet);
+          const seeding = snow.length === 0;
+          while (snow.length < want) snow.push({ x: rand(-20, W + 20), y: seeding ? rand(-H, H * 0.4) : rand(-80, -10), vy: rand(26, 58), phase: rand(0, 6.3), v: rand(0.45, 1) });
+          for (const f of snow) {
+            f.y += f.vy * dt;
+            f.x += (Math.sin(t * 0.7 + f.phase) * 14 + 5) * dt;
+            if (pointer.on) {
+              const dx = f.x - pointer.x, dy = f.y - pointer.y, d = Math.hypot(dx, dy);
+              if (d < 120 && d > 1) {
+                f.x += (dx / d) * (1 - d / 120) * 150 * dt;
+                f.y += (dy / d) * (1 - d / 120) * 60 * dt;
+              }
+            }
+            const gx = (f.x - PITCH / 2) / PITCH, gy = (f.y - PITCH / 2) / PITCH;
+            const c0 = Math.floor(gx), r0 = Math.floor(gy), fx = gx - c0, fy = gy - r0;
+            addSnow(c0, r0, f.v * (1 - fx) * (1 - fy));
+            addSnow(c0 + 1, r0, f.v * fx * (1 - fy));
+            addSnow(c0, r0 + 1, f.v * (1 - fx) * fy);
+            addSnow(c0 + 1, r0 + 1, f.v * fx * fy);
+          }
+          snow = snow.filter((f) => f.y < H);
+          if (snow.length > want) snow.length = want; // a window opened: thin out
+        }
+      } else snow = [];
+
       // Paint: cached base grid, then every lit dot on top.
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cvs.width, cvs.height);
@@ -426,6 +464,22 @@ export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox;
           ctx.arc(c * PITCH + PITCH / 2, r * PITCH + PITCH / 2, BASE_R + v * 2.6, 0, Math.PI * 2);
           ctx.fill();
         }
+      if (snowy)
+        for (let r = 0; r < rows; r++)
+          for (let c = 0; c < cols; c++) {
+            const v = S[r * cols + c];
+            if (v < 0.06) continue;
+            ctx.beginPath();
+            ctx.arc(c * PITCH + PITCH / 2, r * PITCH + PITCH / 2, BASE_R + v * 2.8, 0, Math.PI * 2);
+            ctx.fillStyle = scheme === "light" ? "#fff" : `rgba(255,255,255,${Math.min(1, BASE_A + v * 0.9)})`;
+            ctx.fill();
+            if (scheme === "light") {
+              // white on paper needs an outline; ink-filled flakes would read as ash
+              ctx.strokeStyle = `rgba(${rgb},${0.25 + v * 0.5})`;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+            }
+          }
     };
 
     const loop = (now: number) => {
@@ -484,7 +538,7 @@ export default function InkWallpaper({ logo = null, dim = 0 }: { logo?: LogoBox;
   // Reduced motion: repaint the static frame once the weather arrives (sun vs moon).
   useEffect(() => {
     if (motionReduced) window.dispatchEvent(new Event("resize"));
-  }, [weather, motionReduced]);
+  }, [weather, motionReduced, snowing]);
 
   return <canvas ref={ref} aria-hidden className="absolute inset-0" style={{ width: "100%", height: "100%", display: "block" }} />;
 }

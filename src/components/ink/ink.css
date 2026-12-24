@@ -284,3 +284,8 @@ html[data-ink-mode="light"] .ink-halftone img.wire { filter: grayscale(1); }
   15% { opacity: 1; }
   100% { opacity: 0; translate: 0 -26px; }
 }
+
+/* The snow you can grab to roll a snowball (SnowPlay). Taller for fingers. */
+.ink-snow-strip { position: absolute; left: 20px; right: 20px; bottom: calc(100% - 3px); height: 15px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ink-snow-strip:active { cursor: grabbing; }
+@media (pointer: coarse) { .ink-snow-strip { height: 26px; } }

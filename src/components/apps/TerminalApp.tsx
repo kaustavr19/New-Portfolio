@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect } from "react";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { useDeviant } from "@/lib/deviant";
+import { setSnowing } from "@/lib/snow";
+import { askForPal } from "@/lib/snow-pals";
 import { useExperiments } from "@/lib/experiments";
 import { runTerminal, TERM_VERBS, type TermLine } from "@/lib/terminal/engine";
 import { setHash } from "@/lib/deep-link";
@@ -115,6 +117,8 @@ export default function TerminalApp() {
     if (a?.kind === "link") window.open(a.url, "_blank", "noopener,noreferrer");
     if (a?.kind === "toggleDeviant") toggleDeviant();
     if (a?.kind === "setTheme") setTheme(a.theme);
+    if (a?.kind === "snow") setSnowing(a.on);
+    if (a?.kind === "snowman") askForPal();
     if (a?.kind === "toggleWallpaper") setFlag("starfieldWebgl", !starfieldWebgl);
     if (a?.kind === "advancement") setToast({ title: a.title, desc: a.desc });
 

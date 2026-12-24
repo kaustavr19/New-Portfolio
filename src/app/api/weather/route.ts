@@ -48,6 +48,7 @@ export async function GET() {
       kind,
       label: LABEL[kind],
       isDay: d.current?.is_day === 1,
+      at: d.current?.time, // when it was measured, Kolkata wall clock
     });
   } catch {
     return NextResponse.json({ ok: false }, { status: 502 });
